@@ -1,0 +1,54 @@
+# =============================================================
+# 配置模板
+# 用法：复制成 application.yml 再改自己的值（application.yml 已被 .gitignore 忽略）
+#   Windows:  copy application.yml.example application.yml
+#   Git Bash: cp application.yml.example application.yml
+#
+# 敏感信息优先用环境变量，不建议直接写进文件：
+#   PowerShell:  $env:LLM_API_KEY="sk-xxx"
+#   CMD:         set LLM_API_KEY=sk-xxx
+# =============================================================
+
+server:
+  port: 8080
+
+spring:
+  application:
+    name: whataboutme
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/whataboutme?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:请填你的数据库口令}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+whataboutme:
+  llm:
+    # 兼容 OpenAI Chat Completions 协议的任意服务；默认智谱
+    base-url: ${LLM_BASE_URL:https://open.bigmodel.cn/api/paas/v4/chat/completions}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:glm-4-flash}
+    timeout-seconds: 90
+    # 单任务最大步数，含工具调用与打回重试
+    max-steps: 8
+    # 引用校验最多打回次数，超过即 FAILED(quote_invalid)
+    max-quote-reject: 2
+    # 追问用户次数上限，超过即 FAILED(ambiguous)
+    max-ask-user: 1
+    # 单条通知正文截断长度，防止超长通知撑爆上下文
+    max-notice-chars: 8000
+  task:
+    # WAITING_CONFIRM 超时时长（分钟）
+    confirm-timeout-minutes: 1440
+    # 僵尸任务判定：RUNNING 且心跳早于该分钟数，重置为 PENDING
+    heartbeat-timeout-minutes: 2
+    # 批量投递单次上限
+    batch-max-size: 50

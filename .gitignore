@@ -1,0 +1,73 @@
+# =============================================================
+# WhatAboutMe 仓库根目录 .gitignore
+# 结构：backend（Spring Boot）+ frontend（Vue 3 + Vite）
+# =============================================================
+
+# -------------------------------------------------------------
+# 配置文件 —— 不进仓库
+# 原因：application.yml 里有数据库口令，后续还会加 LLM API Key。
+# 别人 clone 后请复制模板：cp application.yml.example application.yml
+# -------------------------------------------------------------
+application.yml
+application-*.yml
+application.properties
+application-*.properties
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# -------------------------------------------------------------
+# 后端构建产物
+# -------------------------------------------------------------
+backend/target/
+target/
+*.class
+*.jar
+*.war
+!.mvn/wrapper/maven-wrapper.jar
+
+# -------------------------------------------------------------
+# 前端依赖与产物
+# -------------------------------------------------------------
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+frontend/coverage/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# -------------------------------------------------------------
+# IDE
+# 整个 .idea/ 都忽略：workspace.xml 会记录本地路径与运行配置，
+# 提交上去对别人无用，还容易泄露本机信息。
+# -------------------------------------------------------------
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+.apt_generated
+.springBeans
+.sts4-cache
+
+# -------------------------------------------------------------
+# 系统
+# -------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# -------------------------------------------------------------
+# 日志与本地临时数据
+# -------------------------------------------------------------
+logs/
+*.log
+eval-out/
