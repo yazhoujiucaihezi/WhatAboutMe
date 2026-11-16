@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
-// 开发期把 /api 代理到后端，避免跨域；生产由 Nginx 或后端静态资源托管
+// 开发期 /api 代理到后端 8080，避免跨域；生产由 Nginx 反代或后端静态资源托管
 export default defineConfig({
   plugins: [vue()],
   server: {
