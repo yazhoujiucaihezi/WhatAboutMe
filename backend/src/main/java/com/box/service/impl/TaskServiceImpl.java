@@ -1,0 +1,93 @@
+package com.box.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.box.agent.AgentWorker;
+import com.box.common.TaskStatus;
+import com.box.converter.TaskConverter;
+import com.box.dto.BatchTaskCreateDTO;
+import com.box.entity.Notice;
+import com.box.entity.ScreenTask;
+import com.box.mapper.NoticeMapper;
+import com.box.mapper.ScreenTaskMapper;
+import com.box.service.TaskService;
+import com.box.vo.BatchCreateVO;
+import com.box.vo.TaskVO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class TaskServiceImpl implements TaskService {
+
+    private final ScreenTaskMapper taskMapper;
+    private final NoticeMapper noticeMapper;
+    private final AgentWorker worker;
+
+    @Override
+    public BatchCreateVO batchCreateTasks(BatchTaskCreateDTO dto) {
+        BatchCreateVO vo = new BatchCreateVO();
+        String batchNo = dto.getUserId() + "-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4);
+        LinkedHashSet<Long> noticeIds = new LinkedHashSet<>(dto.getNoticeIds());
+        List<Notice> notices = noticeMapper.selectList(new LambdaQueryWrapper<Notice>()
+                .in(Notice::getId, noticeIds)
+                .orderByAsc(Notice::getId));
+        int created = 0;
+        List<Long> done = new ArrayList<>();
+        for (Notice notice : notices) {
+            ScreenTask task = new ScreenTask();
+            task.setUserId(dto.getUserId());
+            task.setNoticeId(notice.getId());
+            task.setBatchNo(batchNo);
+            task.setStatus(TaskStatus.PENDING);
+            try {
+                taskMapper.insert(task);
+                done.add(task.getId());
+                created++;
+            } catch (DuplicateKeyException e) {
+                // 已存在，先不管，后面回查补 id
+            }
+        }
+        for (Long l : done) {
+            worker.submit(l);
+        }
+        List<ScreenTask> tasks = taskMapper.selectList(new LambdaQueryWrapper<ScreenTask>()
+                .eq(ScreenTask::getUserId, dto.getUserId())
+                .in(ScreenTask::getNoticeId, noticeIds)
+                .orderByAsc(ScreenTask::getId));
+        vo.setTotal(noticeIds.size());
+        vo.setCreated(created);
+        vo.setReused(tasks.size() - created);
+        vo.setTaskIds(tasks.stream().map(ScreenTask::getId).toList());
+        vo.setBatchNo(batchNo);
+        return vo;
+    }
+
+    @Override
+    public List<TaskVO> listTasksByUserId(Long userId) {
+        LinkedHashSet<Long> noticeIds = new LinkedHashSet<>();
+        List<ScreenTask> tasks = taskMapper.selectList(
+                new LambdaQueryWrapper<ScreenTask>()
+                        .eq(ScreenTask::getUserId, userId)
+                        .orderByAsc(ScreenTask::getId)
+        );
+        if (tasks.isEmpty()){
+            return Collections.emptyList();
+        }
+        for (ScreenTask task : tasks) {
+            noticeIds.add(task.getNoticeId());
+        }
+        List<Notice> notices = noticeMapper.selectList(new LambdaQueryWrapper<Notice>()
+                .in(Notice::getId, noticeIds)
+                .orderByAsc(Notice::getId));
+        Map<Long, String> noticeTitleMap = notices.stream().collect(Collectors.toMap(Notice::getId, notice -> notice.getTitle() != null ? notice.getTitle() : "未知标题"));
+        List<TaskVO> convertedTasks = new ArrayList<>();
+        for (ScreenTask task : tasks) {
+            convertedTasks.add(TaskConverter.convert(task, noticeTitleMap));
+        }
+        return convertedTasks;
+    }
+}
