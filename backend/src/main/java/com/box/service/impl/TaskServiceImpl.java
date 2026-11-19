@@ -2,20 +2,26 @@ package com.box.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.box.agent.AgentWorker;
-import com.box.common.TaskStatus;
+import com.box.common.constant.StepPhase;
+import com.box.common.constant.TaskStatus;
+import com.box.common.exception.BizException;
 import com.box.converter.TaskConverter;
 import com.box.dto.BatchTaskCreateDTO;
+import com.box.entity.AgentStep;
 import com.box.entity.Notice;
 import com.box.entity.ScreenTask;
+import com.box.mapper.AgentStepMapper;
 import com.box.mapper.NoticeMapper;
 import com.box.mapper.ScreenTaskMapper;
 import com.box.service.TaskService;
+import com.box.vo.AgentStepVO;
 import com.box.vo.BatchCreateVO;
 import com.box.vo.TaskVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -26,6 +32,7 @@ public class TaskServiceImpl implements TaskService {
     private final ScreenTaskMapper taskMapper;
     private final NoticeMapper noticeMapper;
     private final AgentWorker worker;
+    private final AgentStepMapper agentStepMapper;
 
     @Override
     public BatchCreateVO batchCreateTasks(BatchTaskCreateDTO dto) {
@@ -45,19 +52,23 @@ public class TaskServiceImpl implements TaskService {
             task.setStatus(TaskStatus.PENDING);
             try {
                 taskMapper.insert(task);
-                done.add(task.getId());
                 created++;
             } catch (DuplicateKeyException e) {
-                // 已存在，先不管，后面回查补 id
+                // 已存在，走后面的统一回查补投
             }
-        }
-        for (Long l : done) {
-            worker.submit(l);
         }
         List<ScreenTask> tasks = taskMapper.selectList(new LambdaQueryWrapper<ScreenTask>()
                 .eq(ScreenTask::getUserId, dto.getUserId())
                 .in(ScreenTask::getNoticeId, noticeIds)
                 .orderByAsc(ScreenTask::getId));
+
+        // 统一在查库后单次投递：只投 PENDING，避免并发重复抢占
+        for (ScreenTask t : tasks) {
+            if (TaskStatus.PENDING.equals(t.getStatus())) {
+                worker.submit(t.getId());
+            }
+        }
+
         vo.setTotal(noticeIds.size());
         vo.setCreated(created);
         vo.setReused(tasks.size() - created);
@@ -89,5 +100,42 @@ public class TaskServiceImpl implements TaskService {
             convertedTasks.add(TaskConverter.convert(task, noticeTitleMap));
         }
         return convertedTasks;
+    }
+
+    @Override
+    public List<AgentStepVO> listSteps(Long taskId) {
+        List<AgentStep> agentSteps = agentStepMapper.selectByTaskIdAsc(taskId);
+        List<AgentStepVO> vos = new ArrayList<>();
+        for (AgentStep agentStep : agentSteps) {
+            AgentStepVO vo = new AgentStepVO();
+            vo.setSeq(agentStep.getSeq());
+            vo.setPhase(agentStep.getPhase());
+            vo.setThought(agentStep.getThought());
+            vo.setToolName(agentStep.getToolName());
+            vo.setPhaseText(StepPhase.LABELS.get(agentStep.getPhase()) != null ? StepPhase.LABELS.get(agentStep.getPhase()) : "运行中");
+            vo.setToolArgs(agentStep.getArgsJson() != null ? agentStep.getArgsJson() : "");
+            vo.setObservation(agentStep.getObservation());
+            vo.setLatencyMs(agentStep.getLatencyMs());
+            vo.setCreatedAt(agentStep.getCreatedAt());
+            vos.add(vo);
+        }
+        return vos;
+    }
+
+    @Override
+    public void confirm(Long taskId, String answer) {
+        int i = taskMapper.wakeUp(taskId, answer, LocalDateTime.now());
+        if (i == 0){
+            throw new BizException(409, "任务确认失败");
+        }
+        worker.submitResume(taskId);
+    }
+
+    @Override
+    public void retry(Long taskId) {
+        // 顺序不能反：先删轨迹，再重置状态，最后投递；否则新线程会读到旧的 agent_step
+        agentStepMapper.delete(new LambdaQueryWrapper<AgentStep>().eq(AgentStep::getTaskId, taskId));
+        taskMapper.resetForRetry(taskId);
+        worker.submit(taskId);
     }
 }

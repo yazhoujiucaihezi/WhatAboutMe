@@ -17,6 +17,9 @@ public class EvalSampleVO {
     /** 评测样本 ID（eval_case.id） */
     private Long caseId;
 
+    /** 关联的研判任务 ID，便于前端点击直接跳转到推理轨迹回放 */
+    private Long taskId;
+
     /** 通知 ID */
     private Long noticeId;
 

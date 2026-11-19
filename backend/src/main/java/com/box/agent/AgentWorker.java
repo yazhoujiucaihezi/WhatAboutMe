@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
 
 @RequiredArgsConstructor
@@ -13,6 +14,7 @@ public class AgentWorker {
 
     private final ScreenTaskMapper taskMapper;
     private final ThreadPoolTaskExecutor agentExecutor;
+    private final AgentEngine agentEngine;
 
     public void submit(Long taskId){
         agentExecutor.execute(() -> {
@@ -26,13 +28,20 @@ public class AgentWorker {
     public void run(Long taskId) {
         try {
             runLoopSafety(taskId);
-        }catch (Throwable e){
-            taskMapper.failFromRunning(taskId, e.getMessage(), LocalDateTime.now());
+        } catch (Throwable e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            if (msg.length() > 500) {
+                msg = msg.substring(0, 500);
+            }
+            taskMapper.failFromRunning(taskId, msg, LocalDateTime.now());
         }
     }
 
-    public void runLoopSafety(Long taskId){
-        throw new UnsupportedOperationException(taskId+"引擎尚未完成");
+    public void runLoopSafety(Long taskId) throws IOException, InterruptedException {
+        agentEngine.runLoop(taskId);
     }
 
+    public void submitResume(Long taskId) {
+        agentExecutor.execute(() -> run(taskId));
+    }
 }

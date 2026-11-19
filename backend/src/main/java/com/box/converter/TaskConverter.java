@@ -1,6 +1,6 @@
 package com.box.converter;
 
-import com.box.common.TaskStatus;
+import com.box.common.constant.TaskStatus;
 import com.box.dto.FinalCardDTO;
 import com.box.entity.ScreenTask;
 import com.box.vo.TaskVO;

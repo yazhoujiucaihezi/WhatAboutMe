@@ -100,7 +100,11 @@ const isActive = (item) => route.path === item.base || route.path.startsWith(ite
 
     <!-- 主工作区 -->
     <main class="main">
-      <RouterView />
+      <RouterView v-slot="{ Component }">
+        <Transition name="page-fade" mode="out-in">
+          <component :is="Component" :key="route.path" />
+        </Transition>
+      </RouterView>
     </main>
   </div>
 </template>

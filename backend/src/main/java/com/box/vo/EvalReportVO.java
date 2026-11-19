@@ -63,6 +63,12 @@ public class EvalReportVO {
     /** 平均单任务 token 消耗，算成本用 */
     private Double avgTokens;
 
+    /** 人机协同挂起追问触发率 */
+    private Double askRate;
+
+    /** 平均单任务耗时（毫秒） */
+    private Long avgCostMs;
+
     /** 逐条样本明细，用于人工做错误分析 */
     private List<EvalSampleVO> samples;
 }
