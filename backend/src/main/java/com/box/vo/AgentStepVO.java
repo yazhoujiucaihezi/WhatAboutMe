@@ -19,9 +19,6 @@ public class AgentStepVO {
     /** 阶段原始值：PLAN / TOOL_CALL / ASK_USER / FINISH / REJECT */
     private String phase;
 
-    /** 阶段中文文案，如"调用工具""等待确认""校验打回" */
-    private String phaseText;
-
     /** 本轮推理。首轮是条件清单（硬条件 / 软条件 / 缺失信息） */
     private String thought;
 
@@ -35,8 +32,11 @@ public class AgentStepVO {
      */
     private String toolArgs;
 
-    /** 工具返回原文（可能已截断）；REJECT 阶段是校验失败原因 */
-    private String observation;
+    /** 工具返回原文（可能已截断） */
+    private String toolObservation;
+
+    /** 引用校验驳回原因（phase=REJECT 时非空） */
+    private String rejectReason;
 
     /** 本步耗时（毫秒） */
     private Integer latencyMs;

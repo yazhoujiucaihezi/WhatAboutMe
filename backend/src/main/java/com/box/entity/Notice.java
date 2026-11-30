@@ -43,7 +43,7 @@ public class Notice {
 
     /**
      * 运营维护的权威截止日，可为 null。
-     * <p>与模型抽取结果不混用：评分时模型结果看 {@code screen_task.cardJson}，
+     * <p>与模型抽取结果不混用：评分时模型结果看 {@code agent_task.cardJson}，
      * 这个字段只用于前台展示"快到期的通知"。
      */
     private LocalDate deadline;

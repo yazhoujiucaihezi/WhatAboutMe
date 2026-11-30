@@ -1,6 +1,6 @@
 package com.box.agent;
 
-import com.box.mapper.ScreenTaskMapper;
+import com.box.mapper.AgentTaskMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
@@ -12,36 +12,41 @@ import java.time.LocalDateTime;
 @Component
 public class AgentWorker {
 
-    private final ScreenTaskMapper taskMapper;
+    private final AgentTaskMapper taskMapper;
     private final ThreadPoolTaskExecutor agentExecutor;
     private final AgentEngine agentEngine;
 
-    public void submit(Long taskId){
-        agentExecutor.execute(() -> {
-            int update = taskMapper.claimPending(taskId, LocalDateTime.now());
-            if (update == 1){
-                run(taskId);
-            }
-        });
-    }
+    public void submit(Long taskId) {
 
-    public void run(Long taskId) {
-        try {
-            runLoopSafety(taskId);
-        } catch (Throwable e) {
-            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            if (msg.length() > 500) {
-                msg = msg.substring(0, 500);
-            }
-            taskMapper.failFromRunning(taskId, msg, LocalDateTime.now());
-        }
-    }
+        agentExecutor.execute(()-> {
+                    int i = taskMapper.claimPending(taskId, LocalDateTime.now());
+                    if (i == 1) {
+                        try {
+                            agentEngine.runLoop(taskId);
+                        } catch (Throwable e) {
+                            String s = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                            if (s.length() > 500){
+                                s = s.substring(0,500);
+                            }
+                            taskMapper.failFromRunning(taskId, s, LocalDateTime.now());
+                        }
+                    }
+                }
+        );
 
-    public void runLoopSafety(Long taskId) throws IOException, InterruptedException {
-        agentEngine.runLoop(taskId);
     }
 
     public void submitResume(Long taskId) {
-        agentExecutor.execute(() -> run(taskId));
+        agentExecutor.execute(()->{
+            try {
+                agentEngine.runLoop(taskId);
+            } catch (Throwable e) {
+                String s = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                if (s.length() > 500){
+                    s = s.substring(0,500);
+                }
+                taskMapper.failFromRunning(taskId, s, LocalDateTime.now());
+            }
+        });
     }
 }

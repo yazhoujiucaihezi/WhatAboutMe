@@ -2,7 +2,7 @@ package com.box.converter;
 
 import com.box.common.constant.TaskStatus;
 import com.box.dto.FinalCardDTO;
-import com.box.entity.ScreenTask;
+import com.box.entity.AgentTask;
 import com.box.vo.TaskVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -13,14 +13,14 @@ public class TaskConverter {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
-    public static TaskVO convert(ScreenTask task, Map<Long, String> noticeTitleMap) {
+    public static TaskVO convert(AgentTask task, Map<Long, String> noticeTitleMap) {
         String title = (noticeTitleMap != null && task.getNoticeId() != null)
                 ? noticeTitleMap.get(task.getNoticeId())
                 : null;
         return convert(task, title);
     }
 
-    public static TaskVO convert(ScreenTask task, String noticeTitle) {
+    public static TaskVO convert(AgentTask task, String noticeTitle) {
         if (task == null) {
             return null;
         }

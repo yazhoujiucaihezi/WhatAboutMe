@@ -1,4 +1,4 @@
-package com.box.agent;
+package com.box.agent.tool;
 
 import java.util.Map;
 
@@ -18,7 +18,7 @@ public interface AgentTool {
      *
      * @param userId 外部强行注入的学生 ID（严禁信任模型参数传入，防止越权）
      * @param args   大模型传入的参数 Map
-     * @return 返回纯 JSON 字符串，作为 agent_step.observation 落库
+     * @return 返回纯 JSON 字符串，作为 agent_step.tool_observation 落库
      */
     String execute(Long userId, Map<String, Object> args);
 }

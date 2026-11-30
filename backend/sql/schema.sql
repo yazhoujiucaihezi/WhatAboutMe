@@ -119,7 +119,7 @@ CREATE TABLE `notice`
     `raw_text`     MEDIUMTEXT   NOT NULL COMMENT '通知完整正文。引用校验的唯一比对源，必须原样存储，不要做任何清洗',
     `source_url`   VARCHAR(512)          DEFAULT NULL COMMENT '原文链接，用于结论回溯与展示',
     `published_at` DATETIME              DEFAULT NULL COMMENT '发布时间',
-    `deadline`     DATE                  DEFAULT NULL COMMENT '运营维护的权威截止日，可为空；模型抽取结果以 screen_task.card_json 为准，两者不混用',
+    `deadline`     DATE                  DEFAULT NULL COMMENT '运营维护的权威截止日，可为空；模型抽取结果以 agent_task.card_json 为准，两者不混用',
     `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (`id`),
     KEY `idx_published_at` (`published_at`)
@@ -140,8 +140,8 @@ CREATE TABLE `notice`
 --   uk_user_notice 保证同一用户同一通知只有一条任务。
 --   "失败重跑"必须走 UPDATE 重置状态，而不是再 INSERT 一条（会撞唯一索引）。
 -- -----------------------------------------------------------------------------
-DROP TABLE IF EXISTS `screen_task`;
-CREATE TABLE `screen_task`
+DROP TABLE IF EXISTS `agent_task`;
+CREATE TABLE `agent_task`
 (
     `id`                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `user_id`           BIGINT       NOT NULL COMMENT '关联 user_profile.id',
@@ -180,19 +180,20 @@ CREATE TABLE `screen_task`
 -- 这张表是"可恢复执行"的地基：
 --   * 挂起唤醒时，靠它重建完整的对话历史；
 --   * 线上出问题时，靠它定位到具体哪一步、哪次工具调用的返回值导致了错误结论。
--- 因此 observation 必须存工具返回的原文（截断可以，但不要改写）。
+-- 因此 tool_observation 必须存工具返回的原文（截断可以，但不要改写）。
 -- -----------------------------------------------------------------------------
 DROP TABLE IF EXISTS `agent_step`;
 CREATE TABLE `agent_step`
 (
-    `id`          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
-    `task_id`     BIGINT      NOT NULL COMMENT '关联 screen_task.id',
-    `seq`         INT         NOT NULL COMMENT '步号，从 1 递增，与 screen_task.step_cnt 对应',
-    `phase`       VARCHAR(16) NOT NULL COMMENT 'PLAN 首轮条件拆解 / TOOL_CALL 工具调用 / ASK_USER 追问用户 / FINISH 结案 / REJECT 被校验打回',
-    `thought`     TEXT        NOT NULL COMMENT '本轮模型推理。首轮必须是条件清单（硬条件/软条件/缺失信息）',
-    `tool_name`   VARCHAR(64)          DEFAULT NULL COMMENT '调用的工具名；phase 非 TOOL_CALL 时为 NULL',
-    `args_json`   TEXT                 DEFAULT NULL COMMENT '工具入参 JSON 原文，便于复现',
-    `observation` TEXT                 DEFAULT NULL COMMENT '工具返回内容原文（可截断），或校验打回时的错误提示',
+    `id`               BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `task_id`          BIGINT      NOT NULL COMMENT '关联 agent_task.id',
+    `seq`              INT         NOT NULL COMMENT '步号，从 1 递增，与 agent_task.step_cnt 对应',
+    `phase`            VARCHAR(16) NOT NULL COMMENT 'PLAN 首轮条件拆解 / TOOL_CALL 工具调用 / ASK_USER 追问用户 / FINISH 结案 / REJECT 被校验打回',
+    `thought`          TEXT        NOT NULL COMMENT '本轮模型推理。首轮必须是条件清单（硬条件/软条件/缺失信息）',
+    `tool_name`        VARCHAR(64)          DEFAULT NULL COMMENT '调用的工具名；phase 非 TOOL_CALL 时为 NULL',
+    `args_json`        TEXT                 DEFAULT NULL COMMENT '工具入参 JSON 原文，便于复现',
+    `tool_observation` TEXT                 DEFAULT NULL COMMENT '工具返回内容原文（可截断）',
+    `reject_reason`    TEXT                 DEFAULT NULL COMMENT '引用校验驳回原因（phase=REJECT 时写入）',
     `latency_ms`  INT                  DEFAULT NULL COMMENT '本步耗时（毫秒）',
     `created_at`  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (`id`),

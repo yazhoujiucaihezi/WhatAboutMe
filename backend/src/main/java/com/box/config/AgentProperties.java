@@ -13,7 +13,7 @@ public class AgentProperties {
     // ---- 模型 ----
     private String llmBaseUrl = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
     private String llmApiKey;                  // 只从环境变量 LLM_API_KEY 来
-    private String llmModel = "glm-4-flash";   // 写进 screen_task.model
+    private String llmModel = "glm-4-flash";   // 写进 agent_task.model
     private int llmTimeoutSeconds = 90;
 
     // ---- 熔断 ----
@@ -26,5 +26,6 @@ public class AgentProperties {
     private int confirmTimeoutMinutes = 1440;
     private int heartbeatTimeoutMinutes = 2;
     private int batchMaxSize = 50;
-    private String promptVersion = "v1";   // 写进 screen_task.prompt_version
+    private String promptVersion = "v1";   // 写进 agent_task.prompt_version
+    private String systemPrompt;           // 从 application.yml 的 whataboutme.system-prompt 绑定
 }

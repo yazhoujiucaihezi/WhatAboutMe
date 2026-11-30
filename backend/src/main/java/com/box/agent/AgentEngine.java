@@ -1,130 +1,213 @@
 package com.box.agent;
 
+import com.box.agent.tool.ToolRegistry;
+import com.box.common.agent.ChatRequest;
 import com.box.common.agent.Decision;
+import com.box.common.constant.StepPhase;
+import com.box.common.constant.TaskStatus;
 import com.box.common.exception.ErrorCode;
 import com.box.config.AgentProperties;
 import com.box.entity.AgentStep;
+import com.box.entity.AgentTask;
 import com.box.entity.Notice;
-import com.box.entity.ScreenTask;
+import com.box.entity.UserProfile;
 import com.box.mapper.AgentStepMapper;
 import com.box.mapper.NoticeMapper;
-import com.box.mapper.ScreenTaskMapper;
+import com.box.mapper.AgentTaskMapper;
 import com.box.mapper.UserProfileMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
-import java.util.concurrent.TimeUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
 public class AgentEngine {
 
-    private final ScreenTaskMapper taskMapper;
+    private final AgentTaskMapper taskMapper;
     private final NoticeMapper noticeMapper;
     private final AgentStepMapper stepMapper;
     private final UserProfileMapper userMapper;
     private final TransactionTemplate template;
     private final LlmClient llmClient;
     private final PromptBuilder prompt;
-    private final StringRedisTemplate redisTemplate;
     private final AgentProperties agentProperties;
     private final ObjectMapper objectMapper;
     private final ToolRegistry toolRegistry;
     private final QuoteVerifier quoteVerifier;
 
-    public void runLoop(Long taskId) throws IOException, InterruptedException {
-        ScreenTask task = taskMapper.selectById(taskId);
+    public void runLoop(Long taskId) throws IOException {
+        AgentTask task = taskMapper.selectById(taskId);
+        if (task == null){
+            throw new RuntimeException("任务不存在");
+        }
+
         Notice notice = noticeMapper.selectById(task.getNoticeId());
 
-        // 续跑从已完成的步数接着走；seq 从 1 起，和 step_cnt 语义一致
-        int stepCnt = task.getStepCnt() == null ? 0 : task.getStepCnt();
-        int reject = task.getQuoteRejectCnt() == null ? 0 : task.getQuoteRejectCnt();
-        boolean settled = false;
+        UserProfile user = userMapper.selectById(task.getUserId());
+        if (notice == null || user == null){
+            throw new RuntimeException("数据异常");
+        }
 
-        redisTemplate.expire(taskId + ":stepCnt", 30L, TimeUnit.MINUTES);
+        List<AgentStep> steps = stepMapper.selectByTaskIdAsc(taskId);
 
-        for (; stepCnt < agentProperties.getMaxSteps(); stepCnt++) {
-            int seq = stepCnt + 1;
-            long startTime = System.currentTimeMillis();
-            redisTemplate.opsForValue().increment(taskId + ":stepCnt", 1L);
-
-            Decision decision = llmClient.chat(prompt.build(notice,
-                    userMapper.selectById(task.getUserId()), stepMapper.selectByTaskIdAsc(taskId), task.getUserAnswer()));
-
+        Integer currentStep = task.getStepCnt();
+        if (currentStep == null){
+            currentStep = 0;
+        }
+        currentStep+=1;
+        int quoteRejectCnt = task.getQuoteRejectCnt() == null ? 0 : task.getQuoteRejectCnt();
+        Map<String,Integer> toolCallCounts = new HashMap<>();
+        for (;currentStep <= agentProperties.getMaxSteps();currentStep++){
+            int seq = currentStep;
+            long start = System.currentTimeMillis();
+            List<ChatRequest.ChatMessage> messages = prompt.build(notice, user, steps,task.getUserAnswer());
+            Decision chat = llmClient.chat(messages);
+            if (chat == null || chat.getPhase() == null){
+                taskMapper.failFromRunning(taskId, ErrorCode.BAD_FORMAT,LocalDateTime.now());
+                return;
+            }
             AgentStep step = new AgentStep();
-            step.setCreatedAt(LocalDateTime.now());
+            step.setPhase(chat.getPhase());
+            if (chat.getConditions()!=null) {
+                step.setThought(chat.getThought() + chat.getConditions());
+            }
+            else {
+                step.setThought(chat.getThought());
+            }
             step.setTaskId(taskId);
-            step.setSeq(seq);
-            step.setPhase(decision.getPhase());
-            step.setThought(decision.getThought());
-            step.setToolName(decision.getToolName());
-            step.setArgsJson(objectMapper.writeValueAsString(decision.getToolArgs()));
+            step.setSeq(currentStep);
+            // ===== 1. TOOL_CALL：调用只读工具（带重复调用护栏：第 3 次警告纠偏，第 4 次 TOOL_REPEAT 熔断） =====
+            if (chat.getAction().equals(StepPhase.TOOL_CALL)) {
+                String argsJson = objectMapper.writeValueAsString(chat.getToolArgs());
+                step.setArgsJson(argsJson);
+                step.setToolName(chat.getToolName());
 
-            // 只有工具轮才有 observation；PLAN / FINISH / ASK_USER 留空，别写假数据污染回放
-            if ("TOOL_CALL".equals(decision.getPhase())) {
-                step.setObservation(toolRegistry.execute(decision.getToolName(), task.getUserId(), decision.getToolArgs()));
-            }
-            step.setLatencyMs((int) (System.currentTimeMillis() - startTime));
-
-            // 短事务：插轨迹 + 更新 step_cnt 与心跳，两者必须同生共死
-            template.executeWithoutResult(status -> {
-                stepMapper.insert(step);
-                taskMapper.updateProgress(taskId, seq, LocalDateTime.now());
-            });
-
-            if ("FINISH".equals(decision.getPhase())) {
-                String cardJson = objectMapper.writeValueAsString(decision.getFinalCard());
-                QuoteVerifier.VerifyResult verify = quoteVerifier.verify(decision.getFinalCard(), notice.getRawText());
-
-                if (verify.isPassed()) {
-                    // 不能用 updateById：内存里的 task 还带着旧的 step_cnt，会把进度写回 0
-                    taskMapper.finish(taskId, cardJson, LocalDateTime.now());
-                    settled = true;
-                    break;
-                }
-
-                reject++;
-                if (reject > agentProperties.getMaxQuoteReject()) {
-                    taskMapper.failFromRunning(taskId, ErrorCode.QUOTE_INVALID, LocalDateTime.now());
-                    settled = true;
-                    break;
-                }
-
-                // 打回：这一步标成 REJECT，计数写回库，下一轮让模型重写引用
-                step.setPhase("REJECT");
-                step.setObservation(verify.getRejectReason());
-                stepMapper.updateById(step);
-
-                ScreenTask countOnly = new ScreenTask();
-                countOnly.setId(taskId);
-                countOnly.setQuoteRejectCnt(reject);
-                taskMapper.updateById(countOnly);
-                continue;
-            }
-
-            if ("ASK_USER".equals(decision.getPhase())) {
-                int asked = task.getAskCount() == null ? 0 : task.getAskCount();
-                if (asked >= agentProperties.getMaxAskUser()) {
-                    // 已问过一次还判不了，再问只会把上一次的答案覆盖掉
-                    taskMapper.failFromRunning(taskId, ErrorCode.AMBIGUOUS, LocalDateTime.now());
-                } else {
+                int count = toolCallCounts.merge(chat.getToolName() + ":" + argsJson, 1, Integer::sum);
+                if (count >= 4) {
                     LocalDateTime now = LocalDateTime.now();
-                    taskMapper.suspendForConfirm(taskId, decision.getQuestion(),
-                            now.plusMinutes(agentProperties.getConfirmTimeoutMinutes()), now);
+                    step.setPhase(StepPhase.REJECT);
+                    step.setRejectReason("重复调用同一工具达到 " + count + " 次，触发熔断");
+                    step.setLatencyMs((int) (System.currentTimeMillis() - start));
+                    template.executeWithoutResult(mj -> {
+                        stepMapper.insert(step);
+                        taskMapper.updateProgress(taskId, seq, now);
+                        taskMapper.failFromRunning(taskId, ErrorCode.TOOL_REPEAT, now);
+                    });
+                    return;
+                } else if (count == 3) {
+                    step.setToolObservation("【系统警告】你已重复调用 " + chat.getToolName() + " 多次并拿到了完整结果，严禁再调用该工具！请立刻推进核验其他未确认条件，或直接执行 FINISH 输出 finalCard！");
+                } else {
+                    String execute = toolRegistry.execute(chat.getToolName(), task.getUserId(), chat.getToolArgs());
+                    step.setToolObservation(execute);
                 }
-                settled = true;
-                break;
             }
+
+            // ===== 2. ASK_USER：追问用户（超限熔断 AMBIGUOUS，否则挂起 WAITING_CONFIRM 并 return） =====
+            if (chat.getAction().equals(StepPhase.ASK_USER)){
+                task.setStatus(TaskStatus.WAITING_CONFIRM);
+                task.setConfirmQuestion(chat.getQuestion());
+                int i = task.getAskCount() == null ? 0 : task.getAskCount();
+                if (i>= agentProperties.getMaxAskUser()){
+                    step.setLatencyMs((int) (System.currentTimeMillis() - start));
+                    step.setToolObservation("询问USER次数过多");
+                    LocalDateTime now = LocalDateTime.now();
+                    template.executeWithoutResult(
+                            mj->{
+                                stepMapper.insert(step);
+                                        taskMapper.updateProgress(taskId,seq,now);
+                                        taskMapper.failFromRunning(taskId, ErrorCode.AMBIGUOUS, now);
+                            }
+                    );
+                    steps.add(step);
+                    return;
+                }
+                LocalDateTime now = LocalDateTime.now();
+                step.setLatencyMs((int) (System.currentTimeMillis() - start));
+                step.setPhase(StepPhase.ASK_USER);
+                steps.add(step);
+                template.executeWithoutResult(
+                        mj->{
+                            stepMapper.insert(step);
+                            taskMapper.updateProgress(taskId,seq,now);
+                            taskMapper.suspendForConfirm(taskId,chat.getQuestion(),
+                                    now.plusMinutes(agentProperties.getConfirmTimeoutMinutes()),
+                                    now);
+                        }
+                );
+
+                return;
+            }
+
+            // ===== 3. FINISH：序列化 finalCard -> 算耗时 -> 短事务(insert + updateProgress + finish) -> return =====
+            if (chat.getAction().equals(StepPhase.FINISH)){
+                LocalDateTime now = LocalDateTime.now();
+                step.setLatencyMs(Math.toIntExact(System.currentTimeMillis() - start));
+                steps.add(step);
+                QuoteVerifier.VerifyResult verify = quoteVerifier.verify(chat.getFinalCard(), notice.getRawText());
+                if (!verify.isPassed()){
+                    quoteRejectCnt++;
+                    if (quoteRejectCnt >= agentProperties.getMaxQuoteReject()){
+                        step.setRejectReason(verify.getRejectReason());
+                        step.setPhase(StepPhase.REJECT);
+                        Integer finalCurrentStep = currentStep;
+                        template.executeWithoutResult(
+                                mj->{
+                                    stepMapper.insert(step);
+                                    taskMapper.incrementQuoteReject(taskId);
+                                    taskMapper.updateProgress(taskId, finalCurrentStep,now);
+                                    taskMapper.failFromRunning(taskId,ErrorCode.QUOTE_INVALID,now);
+                                }
+                        );
+                        return;
+                    }
+                    step.setPhase(StepPhase.REJECT);
+                    step.setRejectReason(verify.getRejectReason());
+                    Integer finalCurrentStep1 = currentStep;
+                    template.executeWithoutResult(
+                            mj->{
+                                stepMapper.insert(step);
+                                taskMapper.incrementQuoteReject(taskId);
+                                taskMapper.updateProgress(taskId, finalCurrentStep1,now);
+                            }
+                    );
+                    continue;
+                }
+                String card = objectMapper.writeValueAsString(chat.getFinalCard());
+                template.executeWithoutResult(
+                        mj->{
+                                stepMapper.insert(step);
+                                taskMapper.updateProgress(taskId,seq,LocalDateTime.now());
+                            taskMapper.finish(taskId,card,now);
+                        }
+                );
+                return;
+            }
+
+            // ===== 4. 非法 phase 拦截：既不是 PLAN 也不是 TOOL_CALL -> failFromRunning(BAD_FORMAT) -> return =====
+            if (!chat.getAction().equals(StepPhase.TOOL_CALL) && !chat.getAction().equals(StepPhase.PLAN)){
+                taskMapper.failFromRunning(taskId,ErrorCode.BAD_FORMAT,LocalDateTime.now());
+                return;
+            }
+
+            // ===== 5. PLAN / TOOL_CALL 公共收尾：算耗时 -> 短事务(insert + updateProgress) -> steps.add(step) =====
+            step.setLatencyMs(Math.toIntExact(System.currentTimeMillis() - start));
+            template.executeWithoutResult(
+                    mj->{
+                        stepMapper.insert(step);
+                        taskMapper.updateProgress(taskId,seq,LocalDateTime.now());
+                        steps.add(step);
+                    }
+            );
         }
 
-        // 步数跑满仍没结论：必须落 FAILED，否则任务永远停在 RUNNING
-        if (!settled) {
-            taskMapper.failFromRunning(taskId, ErrorCode.STEP_LIMIT, LocalDateTime.now());
-        }
+        // ===== 6. 循环外：步数超限兜底 -> failFromRunning(STEP_LIMIT) =====
+        taskMapper.failFromRunning(taskId,ErrorCode.STEP_LIMIT,LocalDateTime.now());
     }
 }

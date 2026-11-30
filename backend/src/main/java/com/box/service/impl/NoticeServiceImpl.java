@@ -52,9 +52,16 @@ public class NoticeServiceImpl implements NoticeService {
     @Override
     public Long create(NoticeCreateDTO dto) {
         Notice notice = new Notice();
-        BeanUtils.copyProperties(dto, notice);
+        notice.setTitle(dto.getTitle().trim());
+        notice.setDept(dto.getDept() != null ? dto.getDept().trim() : null);
+        notice.setRawText(dto.getRawText().trim());
+        notice.setSourceUrl(dto.getSourceUrl() != null ? dto.getSourceUrl().trim() : null);
+        if (dto.getDeadline() != null && !dto.getDeadline().isBlank()) {
+            notice.setDeadline(java.time.LocalDate.parse(dto.getDeadline().trim()));
+        }
         notice.setCreatedAt(java.time.LocalDateTime.now());
         notice.setPublishedAt(java.time.LocalDateTime.now());
-        return (long) noticeMapper.insert(notice);
+        noticeMapper.insert(notice);
+        return notice.getId();
     }
 }

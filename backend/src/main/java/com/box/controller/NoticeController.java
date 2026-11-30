@@ -6,6 +6,7 @@ import com.box.entity.Notice;
 import com.box.service.NoticeCrawlerService;
 import com.box.service.NoticeService;
 import com.box.vo.NoticeSummaryVO;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,7 +37,7 @@ public class NoticeController {
     }
 
     @PostMapping
-    public Result<Long> create(@RequestBody NoticeCreateDTO dto){
+    public Result<Long> create(@Valid @RequestBody NoticeCreateDTO dto){
         return Result.success(noticeService.create(dto));
     }
 

@@ -2,17 +2,17 @@ package com.box.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.box.agent.AgentWorker;
-import com.box.common.constant.StepPhase;
 import com.box.common.constant.TaskStatus;
 import com.box.common.exception.BizException;
+import com.box.config.AgentProperties;
 import com.box.converter.TaskConverter;
 import com.box.dto.BatchTaskCreateDTO;
 import com.box.entity.AgentStep;
+import com.box.entity.AgentTask;
 import com.box.entity.Notice;
-import com.box.entity.ScreenTask;
 import com.box.mapper.AgentStepMapper;
 import com.box.mapper.NoticeMapper;
-import com.box.mapper.ScreenTaskMapper;
+import com.box.mapper.AgentTaskMapper;
 import com.box.service.TaskService;
 import com.box.vo.AgentStepVO;
 import com.box.vo.BatchCreateVO;
@@ -29,94 +29,114 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class TaskServiceImpl implements TaskService {
 
-    private final ScreenTaskMapper taskMapper;
+    private final AgentTaskMapper taskMapper;
     private final NoticeMapper noticeMapper;
     private final AgentWorker worker;
     private final AgentStepMapper agentStepMapper;
+    private final AgentProperties properties;
 
     @Override
     public BatchCreateVO batchCreateTasks(BatchTaskCreateDTO dto) {
         BatchCreateVO vo = new BatchCreateVO();
-        String batchNo = dto.getUserId() + "-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4);
-        LinkedHashSet<Long> noticeIds = new LinkedHashSet<>(dto.getNoticeIds());
-        List<Notice> notices = noticeMapper.selectList(new LambdaQueryWrapper<Notice>()
-                .in(Notice::getId, noticeIds)
-                .orderByAsc(Notice::getId));
-        int created = 0;
-        List<Long> done = new ArrayList<>();
-        for (Notice notice : notices) {
-            ScreenTask task = new ScreenTask();
-            task.setUserId(dto.getUserId());
-            task.setNoticeId(notice.getId());
+        List<Long> noticeIds = dto.getNoticeIds();
+        int total = 0;
+        int create = 0;
+        String batchNo = UUID.randomUUID().toString().substring(0, 4);
+        LinkedHashSet<Long> longs = new LinkedHashSet<>(dto.getNoticeIds());
+        List<Long> taskIds = new ArrayList<>();
+        for (Long noticeId : longs) {
+            total++;
+            AgentTask task = new AgentTask();
             task.setBatchNo(batchNo);
+            task.setNoticeId(noticeId);
+            task.setUserId(dto.getUserId());
             task.setStatus(TaskStatus.PENDING);
+            task.setStepCnt(0);
+            task.setModel(properties.getLlmModel());
+            task.setCreatedAt(LocalDateTime.now());
+            task.setUpdatedAt(LocalDateTime.now());
+            task.setPromptVersion(properties.getPromptVersion());
             try {
-                taskMapper.insert(task);
-                created++;
-            } catch (DuplicateKeyException e) {
-                // 已存在，走后面的统一回查补投
+                int insert = taskMapper.insert(task);
+                if (insert == 1){
+                    create++;
+                    taskIds.add(task.getId());
+                }
+            } catch (DuplicateKeyException ignored) {
             }
         }
-        List<ScreenTask> tasks = taskMapper.selectList(new LambdaQueryWrapper<ScreenTask>()
-                .eq(ScreenTask::getUserId, dto.getUserId())
-                .in(ScreenTask::getNoticeId, noticeIds)
-                .orderByAsc(ScreenTask::getId));
-
-        // 统一在查库后单次投递：只投 PENDING，避免并发重复抢占
-        for (ScreenTask t : tasks) {
-            if (TaskStatus.PENDING.equals(t.getStatus())) {
-                worker.submit(t.getId());
+        List<AgentTask> agentTasks = taskMapper.selectList(
+                new LambdaQueryWrapper<AgentTask>()
+                        .eq(AgentTask::getUserId, dto.getUserId())
+                        .in(AgentTask::getNoticeId,noticeIds)
+        );
+        for (AgentTask agentTask : agentTasks) {
+            if (agentTask != null){
+                worker.submit(agentTask.getId());
             }
         }
-
-        vo.setTotal(noticeIds.size());
-        vo.setCreated(created);
-        vo.setReused(tasks.size() - created);
-        vo.setTaskIds(tasks.stream().map(ScreenTask::getId).toList());
         vo.setBatchNo(batchNo);
+        vo.setCreated(create);
+        vo.setReused(total-create);
+        vo.setTotal(total);
+        vo.setTaskIds(taskIds);
         return vo;
     }
 
     @Override
     public List<TaskVO> listTasksByUserId(Long userId) {
-        LinkedHashSet<Long> noticeIds = new LinkedHashSet<>();
-        List<ScreenTask> tasks = taskMapper.selectList(
-                new LambdaQueryWrapper<ScreenTask>()
-                        .eq(ScreenTask::getUserId, userId)
-                        .orderByAsc(ScreenTask::getId)
+        List<AgentTask> agentTasks = taskMapper.selectList(
+                new LambdaQueryWrapper<AgentTask>().eq(
+                        AgentTask::getUserId, userId
+                )
         );
-        if (tasks.isEmpty()){
-            return Collections.emptyList();
-        }
-        for (ScreenTask task : tasks) {
+        List<TaskVO> vos = new ArrayList<>();
+        List<Long> noticeIds = new ArrayList<>();
+        for (AgentTask task: agentTasks) {
             noticeIds.add(task.getNoticeId());
         }
-        List<Notice> notices = noticeMapper.selectList(new LambdaQueryWrapper<Notice>()
-                .in(Notice::getId, noticeIds)
-                .orderByAsc(Notice::getId));
-        Map<Long, String> noticeTitleMap = notices.stream().collect(Collectors.toMap(Notice::getId, notice -> notice.getTitle() != null ? notice.getTitle() : "未知标题"));
-        List<TaskVO> convertedTasks = new ArrayList<>();
-        for (ScreenTask task : tasks) {
-            convertedTasks.add(TaskConverter.convert(task, noticeTitleMap));
+
+        if (agentTasks.isEmpty()){
+            return Collections.emptyList();
         }
-        return convertedTasks;
+
+        List<Notice> notices = noticeMapper.selectList(
+                new LambdaQueryWrapper<Notice>()
+                        .in(
+                        Notice::getId, noticeIds)
+        );
+        Map<Long, String> collect = notices.stream().collect(Collectors.toMap(
+                Notice::getId,
+                n -> n.getTitle() != null ? n.getTitle() : "未知标题"
+        ));
+        for (AgentTask agentTask : agentTasks) {
+            TaskVO convert = TaskConverter.convert(agentTask, collect);
+            vos.add(convert);
+        }
+        return vos;
     }
 
     @Override
     public List<AgentStepVO> listSteps(Long taskId) {
-        List<AgentStep> agentSteps = agentStepMapper.selectByTaskIdAsc(taskId);
         List<AgentStepVO> vos = new ArrayList<>();
-        for (AgentStep agentStep : agentSteps) {
+        List<AgentStep> agentSteps = agentStepMapper.selectList(
+                new LambdaQueryWrapper<AgentStep>()
+                        .eq(AgentStep::getTaskId, taskId)
+                        .orderByAsc(AgentStep::getSeq)
+        );
+
+        for (AgentStep step : agentSteps) {
+
             AgentStepVO vo = new AgentStepVO();
-            vo.setSeq(agentStep.getSeq());
-            vo.setPhase(agentStep.getPhase());
-            vo.setThought(agentStep.getThought());
-            vo.setToolName(agentStep.getToolName());
-            vo.setPhaseText(StepPhase.LABELS.get(agentStep.getPhase()) != null ? StepPhase.LABELS.get(agentStep.getPhase()) : "运行中");
-            vo.setToolArgs(agentStep.getArgsJson() != null ? agentStep.getArgsJson() : "");
-            vo.setObservation(agentStep.getObservation());
-            vo.setLatencyMs(agentStep.getLatencyMs());
-            vo.setCreatedAt(agentStep.getCreatedAt());
+            vo.setCreatedAt(step.getCreatedAt());
+            vo.setSeq(step.getSeq());
+            vo.setThought(step.getThought());
+            vo.setToolObservation(step.getToolObservation());
+            vo.setRejectReason(step.getRejectReason());
+            vo.setToolArgs(step.getArgsJson());
+            vo.setToolName(step.getToolName());
+            vo.setPhase(step.getPhase());
+            vo.setLatencyMs(step.getLatencyMs());
             vos.add(vo);
         }
         return vos;
@@ -124,18 +144,31 @@ public class TaskServiceImpl implements TaskService {
 
     @Override
     public void confirm(Long taskId, String answer) {
+        if (answer == null || answer.isBlank()){
+            throw new BizException(400,"没有答案");
+        }
+
         int i = taskMapper.wakeUp(taskId, answer, LocalDateTime.now());
         if (i == 0){
-            throw new BizException(409, "任务确认失败");
+            throw new BizException(409,"没有找到未唤醒的任务");
         }
         worker.submitResume(taskId);
     }
 
     @Override
     public void retry(Long taskId) {
-        // 顺序不能反：先删轨迹，再重置状态，最后投递；否则新线程会读到旧的 agent_step
-        agentStepMapper.delete(new LambdaQueryWrapper<AgentStep>().eq(AgentStep::getTaskId, taskId));
-        taskMapper.resetForRetry(taskId);
+        int i = taskMapper.resetForRetry(taskId);
+        if (i == 0){
+            throw new BizException(409,"重置失败");
+        }
+
+        agentStepMapper.delete(
+                new LambdaQueryWrapper<AgentStep>()
+                        .eq(
+                                AgentStep::getTaskId,taskId
+                        )
+        );
+
         worker.submit(taskId);
     }
 }

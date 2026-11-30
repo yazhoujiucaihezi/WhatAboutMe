@@ -1,3 +1,4 @@
+
 package com.box.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
@@ -8,7 +9,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 通知筛选任务（状态机主表），对应表 {@code screen_task}。
+ * 通知筛选任务（状态机主表），对应表 {@code agent_task}。
  *
  * <pre>
  * 无记录 --提交--> PENDING --线程池抢占--> RUNNING
@@ -26,8 +27,8 @@ import java.time.LocalDateTime;
  * </ol>
  */
 @Data
-@TableName("screen_task")
-public class ScreenTask {
+@TableName("agent_task")
+public class AgentTask {
 
     /** 主键 */
     @TableId(type = IdType.AUTO)
