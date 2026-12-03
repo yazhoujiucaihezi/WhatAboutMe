@@ -98,68 +98,49 @@
 
 ## 🖼️ 界面预览
 
-<table>
-<tr>
-<td width="50%" align="center">
+<div align="center">
 
-**📋 通知库与投递**
+**📋 通知库与投递**  
+<sub>官网通知抓取同步 · 学生画像切换 · 通知详情预览 · 批量投递</sub>
 
-<img src="docs/images/01-notices.png" alt="通知库与投递" width="100%"/>
+<img src="docs/images/01-notices.png" alt="通知库与投递" width="88%"/>
 
-<sub>Jsoup 官网爬虫同步 · 学生画像切换 · 通知详情预览 · 批量投递</sub>
+<br/><br/>
 
-</td>
-<td width="50%" align="center">
-
-**🔬 研判工作台 · 结案卡片**
-
-<img src="docs/images/02-tasks-detail.png" alt="研判工作台结案" width="100%"/>
-
+**🔬 研判工作台 · 结案卡片**  
 <sub>确定性判定结论 · 截止时间解析 · 申报材料清单 · 逐句原文佐证</sub>
 
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
+<img src="docs/images/02-tasks-detail.png" alt="研判工作台结案" width="88%"/>
 
-**🤝 HITL 人机协同 · 追问挂起**
+<br/><br/>
 
-<img src="docs/images/03-tasks-hitl.png" alt="HITL追问挂起" width="100%"/>
-
+**🤝 HITL 人机协同 · 追问挂起**  
 <sub>关键门槛缺失主动触发 ASK_USER · 任务挂起并呈现追问输入框</sub>
 
-</td>
-<td width="50%" align="center">
+<img src="docs/images/03-tasks-hitl.png" alt="HITL追问挂起" width="88%"/>
 
-**⚡ HITL 人机协同 · 唤醒结案**
+<br/><br/>
 
-<img src="docs/images/05-tasks-hitl-resolved.png" alt="HITL唤醒结案" width="100%"/>
-
+**⚡ HITL 人机协同 · 唤醒结案**  
 <sub>用户回答动态注入推理上下文 · 状态机自动唤醒续跑并完成结案</sub>
 
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
+<img src="docs/images/05-tasks-hitl-resolved.png" alt="HITL唤醒结案" width="88%"/>
 
-**📊 离线评测基准 · 全量大盘**
+<br/><br/>
 
-<img src="docs/images/04-eval.png" alt="离线评测仪表盘" width="100%"/>
+**📊 离线评测基准 · 全量大盘**  
+<sub>混淆矩阵 · 结案准确率 · 误报率 · 原文引证通过率与单题响应耗时</sub>
 
-<sub>端到端 100% 准确率 · 0% 漏报率 · 0% 误报率 · 混淆矩阵与响应耗时</sub>
+<img src="docs/images/04-eval.png" alt="离线评测仪表盘" width="88%"/>
 
-</td>
-<td width="50%" align="center">
+<br/><br/>
 
-**📝 评测样本明细 · 错题复盘**
-
-<img src="docs/images/06-eval-samples.png" alt="评测样本核验明细" width="100%"/>
-
+**📝 评测样本明细 · 错题复盘**  
 <sub>30 条梯度评测集与人工标注真值对照 · 错题一键筛选与轨迹溯源</sub>
 
-</td>
-</tr>
-</table>
+<img src="docs/images/06-eval-samples.png" alt="评测样本核验明细" width="88%"/>
+
+</div>
 
 ---
 
