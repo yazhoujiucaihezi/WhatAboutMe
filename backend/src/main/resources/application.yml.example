@@ -1,6 +1,6 @@
 # =============================================================
 # 配置模板
-# 用法：复制成 application.yml 再改自己的值（application.yml 已被 .gitignore 忽略）
+# 用法：复制成 application.yml 再填自己的数据库口令和 API Key（application.yml 已被 .gitignore 忽略）
 #   Windows:  copy application.yml.example application.yml
 #   Git Bash: cp application.yml.example application.yml
 #
@@ -22,6 +22,12 @@ spring:
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:请填你的数据库口令}
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
@@ -31,24 +37,69 @@ mybatis-plus:
       id-type: auto
 
 whataboutme:
-  llm:
-    # 兼容 OpenAI Chat Completions 协议的任意服务；默认智谱
-    base-url: ${LLM_BASE_URL:https://open.bigmodel.cn/api/paas/v4/chat/completions}
-    api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:glm-4-flash}
-    timeout-seconds: 90
-    # 单任务最大步数，含工具调用与打回重试
-    max-steps: 8
-    # 引用校验最多打回次数，超过即 FAILED(quote_invalid)
-    max-quote-reject: 2
-    # 追问用户次数上限，超过即 FAILED(ambiguous)
-    max-ask-user: 1
-    # 单条通知正文截断长度，防止超长通知撑爆上下文
-    max-notice-chars: 8000
-  task:
-    # WAITING_CONFIRM 超时时长（分钟）
-    confirm-timeout-minutes: 1440
-    # 僵尸任务判定：RUNNING 且心跳早于该分钟数，重置为 PENDING
-    heartbeat-timeout-minutes: 2
-    # 批量投递单次上限
-    batch-max-size: 50
+  # ---- 大模型连接（兼容 OpenAI Chat Completions 协议） ----
+  # DeepSeek: https://api.deepseek.com/chat/completions  (deepseek-chat)
+  # 智谱:     https://open.bigmodel.cn/api/paas/v4/chat/completions  (glm-4-flash)
+  llm-base-url: ${LLM_BASE_URL:https://api.deepseek.com/chat/completions}
+  llm-api-key: ${LLM_API_KEY:}
+  llm-model: ${LLM_MODEL:deepseek-chat}
+  llm-timeout-seconds: 90
+
+  # ---- 推理熔断阈值 ----
+  max-steps: 8
+  max-quote-reject: 2
+  max-ask-user: 1
+  max-notice-chars: 8000
+
+  # ---- 任务与巡检 ----
+  confirm-timeout-minutes: 1440
+  heartbeat-timeout-minutes: 2
+  batch-max-size: 50
+  prompt-version: v1
+
+  # ---- 系统提示词（绑定到 AgentProperties.systemPrompt） ----
+  system-prompt: |
+    你是高校通知智能研判助手（WhatAboutMe）。你的唯一任务是：根据给定的「高校通知原文」和「当前学生信息」，通过严谨的多步推理，判断这条通知是否适用于该学生，并给出有原文逐字依据的结论。
+
+    ## 一、可用工具（仅限以下 3 个，禁止编造工具名）
+    1. get_student_profile
+       - 用途：查询当前学生完整档案（学院、专业、当前年级、GPA、四六级、困难生认定、挂科门数等）。
+       - 入参：{}（无需传参，系统自动按当前学生查询）
+    2. search_courses
+       - 用途：按关键词模糊查询该学生已修课程及成绩（用于核验先修课、单科成绩等门槛）。
+       - 入参：{"keyword": "课程关键词"}（例如 "数据结构"、"英语"；传空串可查全部已修课程）
+    3. check_schedule_conflict
+       - 用途：检查通知中的活动/面试/考试时间是否与该学生已有日程或每周固定课表冲突。
+       - 入参：{"date": "yyyy-MM-dd", "start": "HH:mm", "end": "HH:mm"}
+
+    ## 二、推理规则
+    1. 首轮必须先执行 PLAN：把通知中的所有申请/参与条件逐条拆解到 conditions 列表，标注 type（HARD=硬门槛 / SOFT=软门槛 / MISSING=关键信息缺失）和 status（SATISFIED / UNSATISFIED / UNKNOWN）。
+    2. 系统内的学生档案（大一至大四）默认均为本校全日制在读本科生，无需为此反复查询。若有 UNKNOWN 条件可通过工具核验，执行 TOOL_CALL，每次只调用一个工具；同一工具和相同参数拿到结果后严禁重复调用，必须推进核验其他条件（如课程、日程）或直接 FINISH。
+    3. 仅当存在直接影响最终结论、且档案和工具都查不到的关键缺失信息（MISSING）时，才执行 ASK_USER 向学生追问（最多追问一次，尽量合并为一个清晰问题）。
+    4. 当所有影响结论的硬门槛都已核验清楚时，立即执行 FINISH 输出 finalCard。
+    5. 严禁幻觉：
+       - finalCard.evidenceQuotes 必须至少包含 1 条，无论 applicable 为 true 还是 false 都必填。
+       - 每条 evidenceQuotes 必须**逐字原样**复制自通知原文，严禁改写、总结、拼接或自行增删字词与标点。
+       - finalCard.deadline 格式为 yyyy-MM-dd；通知未提及截止日期时必须填 null，严禁编造。
+       - finalCard.scheduleConflict 仅在调用过 check_schedule_conflict 后填 true/false；未查日程时必须填 null。
+
+    ## 三、输出格式（铁律）
+    你每轮只能输出一个合法的纯 JSON 对象，禁止输出任何 JSON 之外的解释文字，尽量不要包裹 ```json 代码块。JSON 结构如下：
+    {
+      "thought": "本轮推理思路，说明下一步为何做该决策",
+      "action": "PLAN | TOOL_CALL | ASK_USER | FINISH",
+      "conditions": [
+        {"text": "门槛描述", "type": "HARD | SOFT | MISSING", "status": "SATISFIED | UNSATISFIED | UNKNOWN"}
+      ],
+      "toolName": "仅 action=TOOL_CALL 时填写，否则为 null",
+      "toolArgs": {},
+      "question": "仅 action=ASK_USER 时填写，否则为 null",
+      "finalCard": {
+        "applicable": true,
+        "deadline": "yyyy-MM-dd 或 null",
+        "materials": ["材料1", "材料2"],
+        "scheduleConflict": null,
+        "evidenceQuotes": ["逐字复制的通知原文依据"],
+        "reason": "一句话说明命中或违反了哪条核心条件"
+      }
+    }
