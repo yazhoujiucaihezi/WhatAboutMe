@@ -39,7 +39,6 @@ public class EvalServiceImpl implements EvalService {
     private final EvalCaseMapper evalCaseMapper;
     private final AgentTaskMapper taskMapper;
     private final NoticeMapper noticeMapper;
-    private final UserProfileMapper userProfileMapper;
     private final AgentEngine agentEngine;
     private final ObjectMapper objectMapper;
     private final AgentStepMapper stepMapper;
@@ -92,20 +91,22 @@ public class EvalServiceImpl implements EvalService {
                 .map(EvalCase::getNoticeId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
+
         Map<Long, String> noticeTitleMap = noticeIds.isEmpty()
                 ? Collections.emptyMap()
-                : noticeMapper.selectBatchIds(noticeIds).stream()
+                : noticeMapper.selectByIds(noticeIds).stream()
                 .collect(Collectors.toMap(Notice::getId, Notice::getTitle, (a, b) -> a));
 
         List<EvalCase> validCases = evalCases.stream().filter(Objects::nonNull).toList();
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(EVAL_CONCURRENCY, Math.max(1, validCases.size())));
+        ExecutorService pool = Executors.newFixedThreadPool(Math.clamp(validCases.size(), 1, EVAL_CONCURRENCY));
         List<CaseOutcome> outcomes;
         try {
             List<CompletableFuture<CaseOutcome>> futures = validCases.stream()
                     .map(c -> CompletableFuture.supplyAsync(() -> evalSingleCase(c, noticeTitleMap), pool))
                     .toList();
             outcomes = futures.stream().map(CompletableFuture::join).toList();
-        } finally {
+        }
+        finally {
             pool.shutdown();
         }
 

@@ -37,9 +37,10 @@ loadUsers()
 const route = useRoute()
 
 const nav = [
-  { to: '/notices', label: '通知库与投递', base: '/notices', icon: 'inbox' },
-  { to: '/tasks',   label: '研判工作台', base: '/tasks',   icon: 'layout' },
-  { to: '/eval',    label: '离线评测',   base: '/eval',    icon: 'gauge' }
+  { to: '/notices',   label: '通知库与投递', base: '/notices',   icon: 'inbox' },
+  { to: '/tasks',     label: '研判工作台',   base: '/tasks',     icon: 'layout' },
+  { to: '/knowledge', label: '校规知识库',   base: '/knowledge', icon: 'book' },
+  { to: '/eval',      label: '离线评测',     base: '/eval',      icon: 'gauge' }
 ]
 
 const isActive = (item) => route.path === item.base || route.path.startsWith(item.base + '/')
@@ -73,6 +74,9 @@ const isActive = (item) => route.path === item.base || route.path.startsWith(ite
             <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
             <line x1="3" y1="9" x2="21" y2="9"></line>
             <line x1="9" y1="21" x2="9" y2="9"></line>
+          </svg>
+          <svg v-else-if="item.icon === 'book'" class="tab-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path>
           </svg>
           <svg v-else-if="item.icon === 'gauge'" class="tab-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="m12 14 4-4"></path>

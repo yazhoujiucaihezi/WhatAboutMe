@@ -113,5 +113,12 @@ export const api = {
 
   // ---- 评测 ----
   runEval: () => request('/eval/run', { method: 'POST' }),
-  resetAll30: () => request('/notices/reset-all-30', { method: 'POST' })
+  resetAll30: () => request('/notices/reset-all-30', { method: 'POST' }),
+
+  // ---- 校规知识库 (Agentic RAG) ----
+  getKnowledgeStats: () => request('/knowledge/stats'),
+  ingestKnowledge: (docName, content) =>
+    request('/knowledge/ingest', { method: 'POST', body: { docName, content } }),
+  searchKnowledge: (q, topK = 3) =>
+    request('/knowledge/search', { query: { q, topK } })
 }

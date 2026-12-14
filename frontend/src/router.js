@@ -27,6 +27,12 @@ const routes = [
     component: () => import('./views/EvalView.vue'),
     meta: { title: '离线评测' }
   },
+  {
+    path: '/knowledge',
+    name: 'knowledge',
+    component: () => import('./views/KnowledgeView.vue'),
+    meta: { title: '校规知识库' }
+  },
   { path: '/:pathMatch(.*)*', redirect: '/notices' }
 ]
 

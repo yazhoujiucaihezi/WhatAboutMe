@@ -4,7 +4,7 @@
 
 <br>
 
-**基于个人硬性画像、实时课表日程与 LLM ReAct 推理引擎，自动筛选"与我有关"的校园通知**
+**基于个人硬性画像、实时课表日程、Agentic RAG 校规混合检索与 LLM ReAct 推理引擎，自动筛选"与我有关"的校园通知**
 
 <br>
 
@@ -36,7 +36,8 @@
 
 | 维度 | 传统方案（关键词泛滥推送） | WhatAboutMe |
 |:---:|:---:|:---|
-| **筛选逻辑** | 关键词匹配，误报率高 | LLM ReAct Agent 逐条推理，工具调用查档、查课、查日程 |
+| **筛选逻辑** | 关键词匹配，误报率高 | LLM ReAct Agent 逐条推理，工具调用查档、查课、查日程、查校规 |
+| **外部校规引用** | 正文截断或未写全细则只能盲猜 | **Agentic RAG** — 仅在通知引用外部细则时按需触发 `search_policy` 混合检索 |
 | **硬性条件** | 忽略或人工比对 | 自动核验 GPA、成绩、四六级、年级、专业等确定性门槛 |
 | **日程冲突** | 完全不考虑 | 通知时间 ↔ 课表/考试自动冲突检测 |
 | **信息不足** | 直接丢弃或误判 | **HITL 追问** — 挂起任务等用户补充后继续推理 |
@@ -86,9 +87,32 @@
 </td>
 <td width="33%" valign="top">
 
+**📚 Agentic RAG 校规混合检索**
+
+零中间件纯 Java 实现滑动窗口切片、Gemini 向量余弦检索、2-gram 中文分词 TF-IDF 与 RRF（`k=60`）融合，注册为 `search_policy` 工具由 Agent 按需自主调用。
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
 **📊 混淆矩阵离线评测**
 
-`eval_case` 人工标注真值驱动一键全量评测，输出 TP/FP/FN/TN、准确率、漏报率、引用通过率等完整指标。
+`eval_case` 人工标注真值驱动一键全量评测，输出 TP/FP/FN/TN、准确率、漏报率、引用通过率等完整指标，并附 Agentic RAG 隐含校规专项盲测。
+
+</td>
+<td width="33%" valign="top">
+
+**🌐 双 RestClient 网络隔离**
+
+`llmRestClient`（`@Primary`）直连国内 DeepSeek/GLM 主模型，`ragRestClient`（`@Qualifier`）独立配置本地代理访问 Gemini Embedding，互不干扰。
+
+</td>
+<td width="33%" valign="top">
+
+**⚡ 同名覆盖热更新知识库**
+
+前端「校规知识库」支持一键入库与 RRF 混合检索实时调试，`VectorStore.saveAll` 按 `docName` 自动去重覆盖并持久化至本地 JSON 索引。
 
 </td>
 </tr>
@@ -124,16 +148,17 @@ flowchart TD
         NV["NoticesView 通知库与投递"]
         TV["TasksView 研判工作台"]
         SV["StepsView 推理轨迹回放"]
+        KV["KnowledgeView 校规知识库与混合检索"]
         EV["EvalView 离线评测"]
     end
 
     subgraph BE["后端业务层 · Spring Boot 3.5.8"]
-        CTRL["REST Controller (Notice / Task / User / Eval)"]
-        SVC["Service 层 (TaskService / EvalService)"]
+        CTRL["REST Controller (Notice / Task / User / Knowledge / Eval)"]
+        SVC["Service 层 (TaskService / PolicyKnowledgeService / EvalService)"]
         WK["AgentWorker (有界线程池 + CAS 抢单 / 唤醒)"]
         AE["AgentEngine (ReAct 主循环 + 短事务 + 熔断护栏)"]
         PB["PromptBuilder (结构化 Prompt 与轨迹重建)"]
-        LC["LlmClient (Spring RestClient + JSON 解析)"]
+        LC["LlmClient (llmRestClient @Primary)"]
         QV["QuoteVerifier (NFKC 归一化原文佐证门禁)"]
         TB["ToolRegistry (Spring 集合注入工具路由)"]
         SCH["AgentSchedulerJob (僵尸任务自愈 & 超时清理)"]
@@ -143,19 +168,35 @@ flowchart TD
         PT["get_student_profile (档案 / 年级 / 挂科)"]
         CT["search_courses (已修课程与成绩)"]
         ST["check_schedule_conflict (双轨日程冲突)"]
+        RT["search_policy (Agentic RAG 校规混合检索)"]
+    end
+
+    subgraph RAG["自研纯 Java RAG 检索引擎 · com.box.rag"]
+        TC["TextChunker (滑动窗口切片)"]
+        EC["EmbeddingClient (ragRestClient 独立代理)"]
+        VS["VectorStore (余弦相似度 + JSON 持久化)"]
+        KR["KeywordRetriever (2-gram 分词 + TF-IDF)"]
+        RRF["RrfFusion (倒数排名融合 k=60)"]
     end
 
     subgraph INFRA["基础设施"]
         MySQL[("MySQL 8.0 (7 张业务表 / 状态机与心跳)")]
-        LLM["LLM API (GLM-4 / DeepSeek OpenAI 兼容协议)"]
+        IDX[("policy-rag-index.json (本地向量索引)")]
+        LLM["主对话 LLM API (DeepSeek / GLM-4)"]
+        EMB["Embedding API (Gemini gemini-embedding-001)"]
     end
 
     NV --> CTRL
     TV --> CTRL
     SV --> CTRL
+    KV --> CTRL
     EV --> CTRL
     CTRL --> SVC
     SVC --> WK
+    SVC --> TC
+    SVC --> VS
+    SVC --> KR
+    SVC --> RRF
     WK --> AE
     SVC --> MySQL
     AE --> PB
@@ -167,6 +208,10 @@ flowchart TD
     TB --> PT
     TB --> CT
     TB --> ST
+    TB --> RT
+    RT --> SVC
+    EC --> EMB
+    VS --> IDX
     PT --> MySQL
     CT --> MySQL
     ST --> MySQL
@@ -285,6 +330,34 @@ stateDiagram-v2
 - **人机协同（HITL）精度**：`deepseek-chat` 触发的 4 条 `WAITING_CONFIRM` 全部属于学生档案未收录维度（留学生身份、政治面貌、课外开发意愿、软著/专利），模型选择挂起追问而非幻觉猜测。
 - **唯一漏报（`FN=1`）归因**：为评测当天日期（`2026-11-30`）已晚于样本报名截止日（`2026-11-28`），模型据此判定当前已过期不可报名，体现出时间边界感知能力。
 
+### 🎯 Agentic RAG 隐含校规专项评测（8 条成对盲测 · `v2-rag`）
+
+针对「通知正文仅提及“详见《2026本科生奖学金评定细则》”、未写明具体硬性门槛」的高难场景，构造 8 组正反成对盲测样本（覆盖国奖排名、励志奖困难生+排名、校级一等/三等奖与单项突破奖兼得对照、二甲医院体测免测认定），验证 `search_policy` 自主检索与多工具/HITL 协同能力：
+
+| 评测指标 | 精简版细则（缺条款） | 修订完整版细则（同名热更新后） | 说明 |
+|:---|:---:|:---:|:---|
+| **`search_policy` 自主触发率** | **100%（8 / 8）** | **100%（8 / 8）** | 均在未写全细则时主动调用；已逾期通知则智能短路跳过省 Token |
+| **结案率（含 HITL 补充确认）** | **100%（8 / 8）** | **100%（8 / 8）** | 4 题因档案缺失综测排名/已获奖项/证明，触发 HITL 追问后全部结案 |
+| **适用性判定准确率** | 87.5%（7 / 8） | **100.0%（8 / 8）** | 精简版未收录“一等奖不可兼得”条款，模型忠实原文未胡编；热更新补全后秒判准确 |
+| **`QuoteVerifier` 一次通过率** | **100%（0 打回）** | **100%（0 打回）** | `evidenceQuotes` 严格取自通知原文，校规依据写入 `reason`，零冲突 |
+| **平均推理步数** | 3.25 步 | **3.13 步** | `PLAN → search_policy → (profile/HITL) → FINISH` 高效闭环 |
+
+<details>
+<summary><strong>📋 8 题隐含校规专项盲测逐题明细</strong></summary>
+
+| 编号 | 场景与测试学生 | 期望 | 实测 | 协同工具链 | 归因说明 |
+|:---:|:---|:---:|:---:|:---|:---|
+| R1 | 国奖 · 排名达标（赵一鸣 2%） | ✅ | ✅ | `search_policy` → `search_courses` → HITL | 查到前 10% + 综测前 10% 门槛，追问补齐综测排名后结案 |
+| R2 | 国奖 · 排名超线无破格（王雨 23%） | ❌ | ❌ | `search_policy` | 召回“前 10%”硬门槛，直接判定 23% 不达标 |
+| R3 | 励志奖 · 困难生+前 30%（王雨 23%） | ✅ | ✅ | `search_policy` → `get_student_profile` | 查细则确认前 30% + 无挂科，再查档确认 `failedCount=0` |
+| R4 | 励志奖 · 非困难生高排名（李昂 7%） | ❌ | ❌ | `search_policy` | 召回“仅限家庭经济困难学生”，精准拒掉非困难生 |
+| R5 | 励志奖 · 排名超线（周航 88%） | ❌ | ❌ | `search_policy` | 困难生与前 30% 双不满足，2 步快速结案 |
+| R6 | 兼得 · 已获校级一等+单项突破奖 | ❌ | ❌ | `search_policy` | 修订细则同名覆盖热更新后，精准识别“一等奖不可兼得” |
+| R7 | 兼得 · 已获校级三等+单项突破奖 | ✅ | ✅ | `get_student_profile` → `search_policy` → HITL | 精准识别“仅三等奖可与单项突破奖兼得” |
+| R8 | 体测免测 · 二甲医院证明（孙雅） | ✅ | ✅ | `get_student_profile` → `search_policy` → HITL | 命中体测免测条款并核验无挂科，判定可参评校级一等奖 |
+
+</details>
+
 ---
 
 ## 🛠️ 技术栈
@@ -395,7 +468,20 @@ whataboutme:
   confirm-timeout-minutes: 1440    # WAITING_CONFIRM 超时（分钟）
   heartbeat-timeout-minutes: 2     # 僵尸任务心跳超时
   batch-max-size: 50               # 批量投递上限
-  prompt-version: v1               # 提示词版本号
+  prompt-version: v2-rag           # 提示词版本号（含 search_policy 工具）
+
+# Agentic RAG 校规知识库配置（与 com.box.rag.config.RagProperties 对应）
+rag:
+  api-key: ${GEMINI_API_KEY:your-gemini-key}
+  embedding-url: https://generativelanguage.googleapis.com/v1beta/openai/embeddings
+  embedding-model: gemini-embedding-001
+  proxy-host: ${RAG_PROXY_HOST:127.0.0.1}   # 留空则直连
+  proxy-port: ${RAG_PROXY_PORT:17897}
+  chunk-size: 300
+  chunk-overlap: 50
+  top-k: 3
+  rrf-k: 60
+  index-path: data/policy-rag-index.json
 ```
 
 </details>
@@ -537,14 +623,24 @@ WhatAboutMe/
 │       │       ├── ToolRegistry.java        # Spring 集合注入式工具路由总线
 │       │       ├── ProfileTool.java         # get_student_profile
 │       │       ├── CourseTool.java          # search_courses
-│       │       └── ScheduleTool.java        # check_schedule_conflict
+│       │       ├── ScheduleTool.java        # check_schedule_conflict
+│       │       └── PolicyRagTool.java       # search_policy（Agentic RAG 校规检索工具）
+│       ├── rag/                             # 自研零中间件纯 Java 混合检索引擎
+│       │   ├── config/RagProperties.java    # rag.* 配置绑定
+│       │   ├── model/DocumentChunk.java     # 切片与向量实体
+│       │   ├── client/EmbeddingClient.java  # Gemini Embedding 客户端（@Qualifier 独立代理）
+│       │   ├── core/TextChunker.java        # 滑动窗口切片器
+│       │   ├── core/KeywordRetriever.java   # 2-gram 中文分词 + 简化 TF-IDF
+│       │   ├── core/RrfFusion.java          # 倒数排名融合（RRF, k=60）
+│       │   └── store/VectorStore.java       # 内存余弦检索 + 同名去重 + JSON 持久化
 │       ├── config/
 │       │   ├── AgentProperties.java         # whataboutme.* 配置与 system-prompt 绑定
-│       │   └── RestClientConfig.java        # 全局 RestClient 连接与读超时配置
+│       │   └── RestClientConfig.java        # 双 RestClient 隔离（直连 LLM + 代理 RAG）
 │       ├── controller/
 │       │   ├── NoticeController.java        # 通知 CRUD + 爬虫 + 重置
 │       │   ├── TaskController.java          # 任务投递 / 状态 / HITL 确认 / 重试
 │       │   ├── UserController.java          # 学生档案管理
+│       │   ├── KnowledgeController.java     # 校规知识库入库 / 状态 / 混合检索调试
 │       │   └── EvalController.java          # 离线评测
 │       ├── entity/                          # 7 个实体（对应 7 张表）
 │       ├── mapper/                          # MyBatis-Plus Mapper（含 CAS 条件更新 SQL）
@@ -560,13 +656,14 @@ WhatAboutMe/
 │   └── src/
 │       ├── main.js                          # 应用挂载
 │       ├── App.vue                          # 顶部导航栏 + 会话管理
-│       ├── router.js                        # 路由：/notices /tasks /eval
+│       ├── router.js                        # 路由：/notices /tasks /knowledge /eval
 │       ├── styles.css                       # Dark Glassmorphism 设计体系
 │       ├── api/index.js                     # 统一请求层 + 状态元数据
 │       └── views/
 │           ├── NoticesView.vue              # 通知库与投递
 │           ├── TasksView.vue                # 研判工作台（Master-Detail）
 │           ├── StepsView.vue                # ReAct 推理轨迹回放
+│           ├── KnowledgeView.vue            # 校规知识库入库与 RRF 混合检索调试台
 │           └── EvalView.vue                 # 离线评测仪表盘
 ├── backup/                                  # 数据库备份
 ├── docs/
@@ -588,9 +685,9 @@ WhatAboutMe/
 - [x] AgentSchedulerJob 僵尸任务巡检与自愈
 - [x] 离线评测基准（混淆矩阵 + 多维指标）
 - [x] Dark Slate Glassmorphism 前端设计体系
+- [x] **Agentic RAG 增强**：零中间件纯 Java 混合检索（Vector + 2-gram TF-IDF + RRF）+ `PolicyRagTool` 按需校规核验 + 前端知识库工作台
 - [ ] 多用户档案对比研判（同一通知 × N 份画像并行）
 - [ ] SSE / WebSocket 实时推理进度推送
-- [ ] RAG 增强：历史通知知识库检索辅助研判
 
 ---
 
