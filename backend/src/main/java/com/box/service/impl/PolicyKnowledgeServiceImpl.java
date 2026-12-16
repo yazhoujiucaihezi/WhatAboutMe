@@ -1,5 +1,6 @@
 package com.box.service.impl;
 
+import com.box.common.exception.BizException;
 import com.box.rag.client.EmbeddingClient;
 import com.box.rag.config.RagProperties;
 import com.box.rag.core.KeywordRetriever;
@@ -49,9 +50,19 @@ public class PolicyKnowledgeServiceImpl implements PolicyKnowledgeService {
     }
 
     @Override
+    public Map<String, Object> ingestForApi(String docName, String content) {
+        if (docName == null || docName.isBlank() || content == null || content.isBlank()) {
+            throw new BizException("文档名称和正文内容不能为空");
+        }
+        String trimmedDocName = docName.trim();
+        int chunkCount = ingest(trimmedDocName, content.trim());
+        return Map.of("docName", trimmedDocName, "chunkCount", chunkCount);
+    }
+
+    @Override
     public List<VectorStore.ScoredChunk> search(String query, int topK) {
 
-        if (query == null || vectorStore.getAll().isEmpty()){
+        if (query == null || query.isBlank() || vectorStore.getAll().isEmpty()){
             return List.of();
         }
 
@@ -63,6 +74,23 @@ public class PolicyKnowledgeServiceImpl implements PolicyKnowledgeService {
                 retriever.search(query,vectorStore.getAll(),candidateK),
                 properties.getRrfK(),k);
 
+    }
+
+    @Override
+    public List<Map<String, Object>> searchForApi(String query, int topK) {
+        if (query == null || query.isBlank()) {
+            return List.of();
+        }
+        List<VectorStore.ScoredChunk> hits = search(query.trim(), topK);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (VectorStore.ScoredChunk sc : hits) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("docName", sc.chunk().getDocName());
+            item.put("content", sc.chunk().getContent());
+            item.put("score", sc.score());
+            result.add(item);
+        }
+        return result;
     }
 
     @Override

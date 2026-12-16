@@ -44,19 +44,20 @@ public class AgentEngine {
 
     public void runLoop(Long taskId) throws IOException {
         AgentTask task = taskMapper.selectById(taskId);
+        //判空
         if (task == null){
             throw new RuntimeException("任务不存在");
         }
 
+        //拿notice user等判空
         Notice notice = noticeMapper.selectById(task.getNoticeId());
-
         UserProfile user = userMapper.selectById(task.getUserId());
         if (notice == null || user == null){
             throw new RuntimeException("数据异常");
         }
 
+        //查询历史任务
         List<AgentStep> steps = stepMapper.selectByTaskIdAsc(taskId);
-
         Integer currentStep = task.getStepCnt();
         if (currentStep == null){
             currentStep = 0;
@@ -64,10 +65,14 @@ public class AgentEngine {
         currentStep+=1;
         int quoteRejectCnt = task.getQuoteRejectCnt() == null ? 0 : task.getQuoteRejectCnt();
         Map<String,Integer> toolCallCounts = new HashMap<>();
+
+        //循环，当当前步数≥最大步数时跳出
         for (;currentStep <= agentProperties.getMaxSteps();currentStep++){
             int seq = currentStep;
             long start = System.currentTimeMillis();
             List<ChatRequest.ChatMessage> messages = prompt.build(notice, user, steps,task.getUserAnswer());
+
+            //传messages给chat 如果为空fail
             Decision chat = llmClient.chat(messages);
             if (chat == null || chat.getPhase() == null){
                 taskMapper.failFromRunning(taskId, ErrorCode.BAD_FORMAT,LocalDateTime.now());

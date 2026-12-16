@@ -35,15 +35,22 @@ public class TaskServiceImpl implements TaskService {
     private final AgentStepMapper agentStepMapper;
     private final AgentProperties properties;
 
+    //批量插入任务
     @Override
     public BatchCreateVO batchCreateTasks(BatchTaskCreateDTO dto) {
+
+        //新增要返回的批次号之类给前端
         BatchCreateVO vo = new BatchCreateVO();
+
         List<Long> noticeIds = dto.getNoticeIds();
         int total = 0;
         int create = 0;
         String batchNo = UUID.randomUUID().toString().substring(0, 4);
+        //创建一个set防noticesId重复
         LinkedHashSet<Long> longs = new LinkedHashSet<>(dto.getNoticeIds());
         List<Long> taskIds = new ArrayList<>();
+
+        //for循环新增task
         for (Long noticeId : longs) {
             total++;
             AgentTask task = new AgentTask();
@@ -56,30 +63,39 @@ public class TaskServiceImpl implements TaskService {
             task.setCreatedAt(LocalDateTime.now());
             task.setUpdatedAt(LocalDateTime.now());
             task.setPromptVersion(properties.getPromptVersion());
+
             try {
+                //新增一个task
                 int insert = taskMapper.insert(task);
                 if (insert == 1){
+                    //insert=1，新增成功，create++
                     create++;
+                    //把新增task的id放进taskIds中
                     taskIds.add(task.getId());
                 }
             } catch (DuplicateKeyException ignored) {
             }
         }
-        List<AgentTask> agentTasks = taskMapper.selectList(
+
+        //把复用的和新创建的全部捞出来
+        List<AgentTask> tasks = taskMapper.selectList(
                 new LambdaQueryWrapper<AgentTask>()
                         .eq(AgentTask::getUserId, dto.getUserId())
                         .in(AgentTask::getNoticeId,noticeIds)
         );
-        for (AgentTask agentTask : agentTasks) {
-            if (agentTask != null){
-                worker.submit(agentTask.getId());
+
+        for (AgentTask task : tasks) {
+            if (task != null){
+                worker.submit(task.getId());
             }
         }
+
         vo.setBatchNo(batchNo);
         vo.setCreated(create);
         vo.setReused(total-create);
         vo.setTotal(total);
         vo.setTaskIds(taskIds);
+        //返回vo前端要显示
         return vo;
     }
 
@@ -92,6 +108,7 @@ public class TaskServiceImpl implements TaskService {
         );
         List<TaskVO> vos = new ArrayList<>();
         List<Long> noticeIds = new ArrayList<>();
+
         for (AgentTask task: agentTasks) {
             noticeIds.add(task.getNoticeId());
         }
@@ -105,10 +122,12 @@ public class TaskServiceImpl implements TaskService {
                         .in(
                         Notice::getId, noticeIds)
         );
+
         Map<Long, String> collect = notices.stream().collect(Collectors.toMap(
                 Notice::getId,
                 n -> n.getTitle() != null ? n.getTitle() : "未知标题"
         ));
+
         for (AgentTask agentTask : agentTasks) {
             TaskVO convert = TaskConverter.convert(agentTask, collect);
             vos.add(convert);
@@ -126,7 +145,6 @@ public class TaskServiceImpl implements TaskService {
         );
 
         for (AgentStep step : agentSteps) {
-
             AgentStepVO vo = new AgentStepVO();
             vo.setCreatedAt(step.getCreatedAt());
             vo.setSeq(step.getSeq());
@@ -168,7 +186,6 @@ public class TaskServiceImpl implements TaskService {
                                 AgentStep::getTaskId,taskId
                         )
         );
-
         worker.submit(taskId);
     }
 }

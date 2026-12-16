@@ -1,0 +1,337 @@
+{
+  "info": {
+    "name": "WhatAboutMe · Agentic RAG 全接口调试集",
+    "description": "WhatAboutMe（关我咩事）全部 16 个后端接口，按源码学习主线分组，可直接导入 Postman / Apifox。每个接口说明均标注了 IDEA 推荐断点位置。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "2",
+      "type": "string"
+    },
+    {
+      "key": "noticeId",
+      "value": "74",
+      "type": "string"
+    },
+    {
+      "key": "taskId",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. 校规知识库 (Agentic RAG · 线1)",
+      "description": "推荐第一个调试的模块：从入库切片向量化，到混合检索 RRF 排序，整条线都在 com.box.rag 下。",
+      "item": [
+        {
+          "name": "1.1 查看知识库索引状态",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/knowledge/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "knowledge", "stats"]
+            },
+            "description": "建议断点：KnowledgeController.stats() -> PolicyKnowledgeServiceImpl.stats() -> VectorStore.getAll()"
+          }
+        },
+        {
+          "name": "1.2 校规文档入库 (切片+向量化+覆盖去重+落盘)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"docName\": \"2026本科生奖学金评定细则.md\",\n  \"content\": \"# 2026年本科生奖学金评定细则\\n\\n## 第一章 奖学金类别与资助标准\\n1. 国家奖学金：8000元/人/学年，不可与国家励志奖学金兼得。\\n2. 国家励志奖学金：5000元/人/学年，仅限学校当年认定的家庭经济困难学生参评。\\n3. 校级一等奖学金：3000元/人/学年；二等奖学金：1500元；三等奖学金：800元。\\n4. 单项突破奖学金：1000元/人/学年，仅可与校级三等奖学金兼得，不可与校级一、二等奖学金及国家奖学金兼得。\\n\\n## 第二章 参评硬性条件\\n- 国家奖学金：本学年学业成绩排名与综合素质测评排名均须位于本专业前10%，且无任何挂科记录。\\n- 国家励志奖学金：须通过本学年家庭经济困难认定，学业成绩排名前30%，综合测评排名前35%；若大一曾有挂科但已补考或重修通过，且大二本学年无新增挂科，仍具备参评资格。\\n- 校级一等奖学金：本学年无挂科，体测75分及以上（二甲及以上医院免测证明按及格计入）。\\n\\n## 第三章 纸质材料提交与申诉\\n学院学工办：实验楼 B304，联系人：李老师，办公电话：0774-5228899。\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/knowledge/ingest",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "knowledge", "ingest"]
+            },
+            "description": "建议断点依次跟入：\n1. KnowledgeController.ingest()\n2. PolicyKnowledgeServiceImpl.ingest()\n3. TextChunker.split()\n4. EmbeddingClient.embed()\n5. VectorStore.saveAll()（重点看 removeIf 去重 + writeValue 落盘）"
+          }
+        },
+        {
+          "name": "1.3 校规混合检索调试 (Vector + Keyword + RRF)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/knowledge/search?q=大一挂科补考通过还能评国家励志奖学金吗&topK=3",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "knowledge", "search"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "大一挂科补考通过还能评国家励志奖学金吗"
+                },
+                {
+                  "key": "topK",
+                  "value": "3"
+                }
+              ]
+            },
+            "description": "建议断点依次跟入：\n1. PolicyKnowledgeServiceImpl.search()\n2. VectorStore.search() -> cosineSimilarity()\n3. KeywordRetriever.search() -> tokenize()\n4. RrfFusion.fuse()"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. 学生档案 (Users)",
+      "item": [
+        {
+          "name": "2.1 查询全部学生档案",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            },
+            "description": "查看所有学生 ID、GPA、排名、困难生状态（如 userId=2 王雨：困难生、排名前23%）。"
+          }
+        },
+        {
+          "name": "2.2 新增学生档案",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userCode\": \"2025999001\",\n  \"name\": \"测试同学\",\n  \"enrollYear\": 2025,\n  \"college\": \"人工智能学院\",\n  \"major\": \"物联网工程\",\n  \"gpa\": 3.75,\n  \"gpaRankPct\": 8,\n  \"isNeedy\": true,\n  \"cet4Score\": 480,\n  \"cet6Score\": null\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. 通知库与爬虫 (Notices)",
+      "item": [
+        {
+          "name": "3.1 查询通知列表 (支持关键词)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notices?keyword=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notices"],
+              "query": [
+                {
+                  "key": "keyword",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.2 查看单条通知详情",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notices/{{noticeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notices", "{{noticeId}}"]
+            }
+          }
+        },
+        {
+          "name": "3.3 创建测试通知 (触发 Agentic RAG 专用)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"关于开展2026年国家励志奖学金补报工作的简明通知（Postman测试）\",\n  \"dept\": \"学生资助管理中心\",\n  \"rawText\": \"各学院：现启动2026年国家励志奖学金网上补报，截止时间为2026-12-30。具体困难生认定要求、专业成绩排名门槛、挂科与补考资格规定及纸质材料提交地点，请严格按照学校《2026本科生奖学金评定细则》执行，逾期不予补报。\",\n  \"publishedAt\": \"2026-12-14T09:00:00\",\n  \"deadline\": \"2026-12-30\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notices"]
+            },
+            "description": "创建完成后把返回的 data（noticeId）填到集合变量 noticeId 或直接填进 4.1 投递任务接口里。"
+          }
+        },
+        {
+          "name": "3.4 爬取官网通知同步 (Jsoup)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notices/crawler/sync?url=https://www.hzxy.edu.cn/xwzx/xxdt.htm&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notices", "crawler", "sync"],
+              "query": [
+                {
+                  "key": "url",
+                  "value": "https://www.hzxy.edu.cn/xwzx/xxdt.htm"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.5 全量重置并生成 30 篇梯度通知 (慎点)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notices/reset-all-30",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notices", "reset-all-30"]
+            },
+            "description": "注意：会清空现有通知、任务、轨迹、评测集，并重建 30 条标准梯度测试数据。"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Agent 研判与轨迹 (Tasks · 线2 & 线3)",
+      "description": "最核心的 ReAct + Agentic RAG + HITL 源码调试链路。",
+      "item": [
+        {
+          "name": "4.1 批量投递研判任务 (启动 Agent 循环)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 2,\n  \"noticeIds\": [{{noticeId}}]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks"]
+            },
+            "description": "建议断点依次跟入：\n1. TaskController.batchCreateTasks()\n2. TaskServiceImpl.batchCreateTasks()（落库 PENDING + 调 AgentWorker.submit）\n3. AgentWorker.runTask()（CAS claimPending 抢单）\n4. AgentEngine.runLoop()（PromptBuilder -> LlmClient -> ToolRegistry -> PolicyRagTool -> QuoteVerifier）"
+          }
+        },
+        {
+          "name": "4.2 查询某学生的全部研判任务",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks?userId={{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks"],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.3 查看单任务完整 ReAct 推理轨迹 (steps)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}/steps",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{taskId}}", "steps"]
+            },
+            "description": "查看每一步的 PLAN / TOOL_CALL(search_policy 等) / ASK_USER / FINISH / REJECT 详细入参与工具返回。"
+          }
+        },
+        {
+          "name": "4.4 HITL 补充确认唤醒续跑 (confirm)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answer\": \"我本学年综合素质测评排名前10%，且所有必修课无挂科记录。\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{taskId}}", "confirm"]
+            },
+            "description": "当任务处于 WAITING_CONFIRM 时调用。建议断点：TaskServiceImpl.confirm() -> taskMapper.wakeUp() -> AgentWorker.submitResume()"
+          }
+        },
+        {
+          "name": "4.5 手动重试任务 (retry)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}/retry",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{taskId}}", "retry"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. 离线评测 (Eval)",
+      "item": [
+        {
+          "name": "5.1 运行全量离线评测 (3线程并发)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eval/run",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "eval", "run"]
+            },
+            "description": "注意：会真实调用大模型并发跑完 eval_case 表全部样本，耗时约 40s~数分钟。建议断点：EvalServiceImpl.runEval()"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -25,12 +25,14 @@ public class QuoteVerifier {
     }
 
     public VerifyResult verify(Map<String, Object> finalCardMap, String rawText) {
+        //判定是否为空
         if (finalCardMap == null || finalCardMap.isEmpty()) {
             return fail("finalCard 不能为空");
         }
 
         FinalCardDTO dto;
         try {
+            //objectmapper弄成dto
             dto = objectMapper.convertValue(finalCardMap, FinalCardDTO.class);
         } catch (IllegalArgumentException e) {
             return fail("finalCard 结构解析失败: " + e.getMessage());
@@ -49,6 +51,7 @@ public class QuoteVerifier {
         String normRaw = normalize(rawText);
         for (String evidenceQuote : dto.getEvidenceQuotes()) {
             String s = normalize(evidenceQuote);
+            //如果证据引用的长度小于4或raw不包含证据引用则fail
             if (s.length() < 4 || !normRaw.contains(s)) {
                 return fail("引用「" + evidenceQuote + "」未在通知原文中逐字出现（或不足4个字），请从通知原文原样复制");
             }
@@ -56,6 +59,7 @@ public class QuoteVerifier {
         return success(dto);
     }
 
+    //把中文符号，大写字母等改成英文和小写字母
     public String normalize(String input) {
         if (input == null) {
             return "";
