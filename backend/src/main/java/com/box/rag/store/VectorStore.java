@@ -40,14 +40,18 @@ public class VectorStore {
     }
 
     public void saveAll(String docName, List<DocumentChunk> newChunks){
-            chunks.removeIf(chunk -> Objects.equals(chunk.getDocName(),docName));
-            chunks.addAll(newChunks);
+        //如果有旧的同名文件先remove
+        chunks.removeIf(chunk -> Objects.equals(chunk.getDocName(),docName));
+        //把新的chunks全都add进chunks中
+        chunks.addAll(newChunks);
 
-            File file = new File(properties.getIndexPath());
-            File parent = file.getParentFile();
-            if (parent != null && !parent.exists()){
-                parent.mkdirs();
-            }
+        //新增文件夹在IndexPath
+        File file = new File(properties.getIndexPath());
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()){
+            parent.mkdirs();
+        }
+
         try {
             objectMapper.writerWithDefaultPrettyPrinter().writeValue(file,chunks);
         } catch (IOException e) {

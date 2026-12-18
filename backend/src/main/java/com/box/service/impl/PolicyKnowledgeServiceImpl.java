@@ -28,16 +28,20 @@ public class PolicyKnowledgeServiceImpl implements PolicyKnowledgeService {
     private final RrfFusion rrfFusion;
     private final VectorStore vectorStore;
 
-    @Override
+    //分析传进来的文档
     public int ingest(String docName, String content) {
-
-        List<String> split = chunker.split(content, properties.getChunkSize(), properties.getChunkOverlap());
+        //分割传进去的内容
+        List<String> split = chunker.split(content,
+                properties.getChunkSize(),
+                properties.getChunkOverlap());
         List<DocumentChunk> chunks = new ArrayList<>();
         int i = 0;
+
+        //new一个chunk把分割出来的内容放进chunk里面
         for (String s : split) {
             i++;
+            //把每个块的向量值算出来，之后相似度拿这个比较
             double[] embedding = client.embed(s);
-
             DocumentChunk chunk = new DocumentChunk();
             chunk.setId(docName+"#"+i);
             chunk.setContent(s);
@@ -45,6 +49,8 @@ public class PolicyKnowledgeServiceImpl implements PolicyKnowledgeService {
             chunk.setDocName(docName);
             chunks.add(chunk);
         }
+
+        //写入磁盘
         vectorStore.saveAll(docName,chunks);
         return chunks.size();
     }
